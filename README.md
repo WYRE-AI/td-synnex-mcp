@@ -33,6 +33,8 @@ A static `TDSYNNEX_ACCESS_TOKEN` is also accepted for quick local tests; it expi
 
 Copy [`.env.example`](.env.example) and set the variables below.
 
+The server does not load `.env` itself. For local runs, export the variables into the environment before starting it (for example `set -a; . ./.env; set +a`, then `npm run start`), or pass them through your MCP client's `env` configuration.
+
 | Variable | Required | Description |
 |---|---|---|
 | `TDSYNNEX_ACCOUNT_ID` | For stdio and `AUTH_MODE=env` | Numeric reseller account id. Gateway mode does not read this. |
@@ -182,7 +184,7 @@ docker run \
   td-synnex-mcp
 ```
 
-(Seed `/data/refresh.token` with the refresh token from the ION portal, readable and writable by uid 1001, or pass it once via `TDSYNNEX_REFRESH_TOKEN`.)
+(Seed `/data/refresh.token` with the refresh token from the ION portal, readable and writable by uid 1001, or pass it once via `TDSYNNEX_REFRESH_TOKEN`. A fresh named volume is owned by root, and the server writes a temporary file in the token's directory, so make the directory itself writable by uid 1001 before the first exchange, for example `docker run --rm -v tdsynnex-token:/data alpine chown 1001:1001 /data`. File permissions alone are not enough.)
 
 Local HTTP without a secret is development-only. It binds `127.0.0.1` and logs a warning. A non-loopback `MCP_HTTP_HOST` (including `0.0.0.0`) is overridden and that override is logged:
 

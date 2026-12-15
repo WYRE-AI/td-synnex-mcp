@@ -243,6 +243,9 @@ export const READ_TOOLS: ToolDef[] = [
     async (a) => {
       const s = getSession();
       const priceBookCustomerId = Number(reqNumericId(a, 'priceBookCustomerId'));
+      if (!Number.isSafeInteger(priceBookCustomerId)) {
+        throw new InputError('priceBookCustomerId must be a safe integer.');
+      }
       const providers = reqObjectArray(a, 'providers', 10).map((p, i) => {
         assertKnownKeys(p, ['provider', 'externalProducts'], `providers[${i}]`);
         const raw = reqString(p, 'provider', 128);

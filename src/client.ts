@@ -24,7 +24,7 @@ import { dirname, join } from 'node:path';
 import { ConfigError, credentialsFromEnv, type EnvCredentialConfig } from './config.js';
 import { scopedCredentials } from './credentials.js';
 import { logger } from './utils/logger.js';
-import { redact } from './utils/redact.js';
+import { MIN_LITERAL_SECRET_LENGTH, redact } from './utils/redact.js';
 
 export const API_BASE = 'https://ion.tdsynnex.com/api/v3';
 export const TOKEN_URL = 'https://ion.tdsynnex.com/oauth/token';
@@ -106,7 +106,7 @@ export class TokenManager {
         if (fromFile) this.refreshToken = fromFile;
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-          throw new ConfigError('Could not read the file named by TDSYNNEX_REFRESH_TOKEN_FILE.');
+          throw new ConfigError(`Could not read the file named by TDSYNNEX_REFRESH_TOKEN_FILE (${fsErrorCode(err)}).`);
         }
       }
     }
@@ -146,7 +146,7 @@ export class TokenManager {
     const text = await res.text();
     if (!res.ok) {
       throw new TdSynnexAuthError(
-        `StreamOne ION rejected the token exchange (HTTP ${res.status}${describeBody(text)}). The refresh token is probably expired, already used, or revoked: generate a new one in the ION portal (Settings > Users > Edit > OAuth credentials > Request New Credentials) and reconnect.`,
+        `StreamOne ION rejected the token exchange (HTTP ${res.status}${describeBody(text, [this.refreshToken, this.access?.token])}). The refresh token is probably expired, already used, or revoked: generate a new one in the ION portal (Settings > Users > Edit > OAuth credentials > Request New Credentials) and reconnect.`,
       );
     }
     let body: TokenResponse;
@@ -175,10 +175,10 @@ export class TokenManager {
     try {
       await fs.writeFile(tmp, `${token}\n`, { mode: 0o600 });
       await fs.rename(tmp, file);
-    } catch {
+    } catch (err) {
       await fs.rm(tmp, { force: true }).catch(() => undefined);
       logger.error(
-        'Could not persist the rotated StreamOne ION refresh token to TDSYNNEX_REFRESH_TOKEN_FILE. It is held in memory only; a restart will need a new token from the ION portal.',
+        `(${fsErrorCode(err)}) Could not persist the rotated StreamOne ION refresh token to TDSYNNEX_REFRESH_TOKEN_FILE. It is held in memory only; a restart will need a new token from the ION portal.`,
       );
     }
   }
@@ -267,11 +267,26 @@ function buildUrl(path: string, query?: Record<string, QueryValue>): string {
 }
 
 /** Short, token-free rendering of a documented error body: ": error - message, code N, requestId X". */
-function describeBody(text: string): string {
+/** Filesystem error code (e.g. EACCES) only; never the raw error, path or token. */
+function fsErrorCode(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  return typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? code : 'unknown error';
+}
+
+function describeBody(text: string, secrets: readonly (string | undefined)[] = []): string {
   const parsed = parseErrorBody(text);
   if (!parsed) return '';
-  const parts = [parsed.error, parsed.message].filter(Boolean).join(' - ');
-  const extra = [parsed.code !== undefined ? `code ${parsed.code}` : '', parsed.requestId ? `requestId ${parsed.requestId}` : '']
+  // Redact against the tokens we hold BEFORE truncating, so a token that straddles the cut
+  // cannot survive as a fragment. Short secrets are also removed here: error text is expendable.
+  const scrub = (v: string | undefined): string | undefined => {
+    if (v === undefined) return undefined;
+    let out = redact(v, secrets);
+    for (const s of secrets) if (s && s.length < MIN_LITERAL_SECRET_LENGTH) out = out.split(s).join('[redacted]');
+    return out.slice(0, MAX_ERROR_TEXT);
+  };
+  const parts = [scrub(parsed.error), scrub(parsed.message)].filter(Boolean).join(' - ');
+  const requestId = scrub(parsed.requestId);
+  const extra = [parsed.code !== undefined ? `code ${parsed.code}` : '', requestId ? `requestId ${requestId}` : '']
     .filter(Boolean)
     .join(', ');
   return `: ${[parts, extra].filter(Boolean).join(', ')}`;
@@ -283,7 +298,7 @@ function parseErrorBody(text: string): { error?: string; message?: string; code?
     if (!j || typeof j !== 'object') return undefined;
     const details = Array.isArray(j.details) ? (j.details as Array<Record<string, unknown>>) : [];
     const requestId = details.map((d) => d?.requestId).find((r): r is string => typeof r === 'string');
-    const str = (v: unknown) => (typeof v === 'string' ? v.slice(0, MAX_ERROR_TEXT) : undefined);
+    const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
     const code = typeof j.code === 'string' || typeof j.code === 'number' ? j.code : undefined;
     return { error: str(j.error), message: str(j.message), code, requestId };
   } catch {
@@ -320,7 +335,7 @@ async function send<T>(
   const text = await res.text();
   if (!res.ok) {
     const parsed = parseErrorBody(text);
-    const detail = describeBody(text);
+    const detail = describeBody(text, currentSecrets());
     if (res.status === 401) {
       throw new TdSynnexAuthError(
         `TD SYNNEX rejected the access token (HTTP 401${detail}). It is expired or revoked: reconnect this connection (gateway: refresh the stored credentials; local: generate a new refresh token in the ION portal).`,
