@@ -3,8 +3,8 @@ import { call, jsonResponse, mockFetch, useStaticCreds, ACCOUNT, STATIC_TOKEN } 
 
 const BASE = 'https://ion.tdsynnex.com/api/v3';
 
-beforeEach(() => {
-  useStaticCreds();
+beforeEach(async () => {
+  await useStaticCreds();
   process.env.READ_ONLY_MODE = 'false';
 });
 afterEach(() => {

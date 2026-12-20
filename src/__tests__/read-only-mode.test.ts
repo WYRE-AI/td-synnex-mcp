@@ -12,7 +12,9 @@ const WRITE_NAMES = [
   'tdsynnex_checkout_cart',
 ];
 
-beforeEach(() => useStaticCreds());
+beforeEach(async () => {
+  await useStaticCreds();
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   delete process.env.READ_ONLY_MODE;

@@ -34,7 +34,9 @@ The connector starts **read-only**: write tools are not offered to the assistant
 
 - Creating a customer, updating a customer, or creating a cart/quote happens when the assistant calls the tool, so only enable writes for assistants you trust and review what they ask. (The generated login password for a new customer is never shown to the assistant; set it from the ION portal.)
 - **Placing an order, checking out a cart, and cancelling an order are two-step.** The assistant first gets a preview (nothing is sent), shows you exactly what would be sent, and only after you approve does it send the same request with the confirmation token from the preview. The token is valid for 30 minutes, works once, and only for that exact request.
+- **Order confirm tokens are durable and single-use.** With a stable `TDSYNNEX_CONFIRM_SECRET` or multiple connector replicas, set `TDSYNNEX_CONFIRM_STORE_DIR` to a shared writable directory. The connector atomically claims a token before the vendor write and retains the claim until expiry, preventing reuse across processes.
 - Orders are size-capped (25 lines, 1000 per line by default) as a safety net; an administrator can change the caps.
+- Customer profile updates use an optimistic-concurrency `version` from the current customer record; the assistant must include it so concurrent authorized callers cannot silently overwrite each other's edits.
 
 ## Good prompts
 

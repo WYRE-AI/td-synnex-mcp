@@ -71,6 +71,7 @@ interface TokenResponse {
  */
 export class TokenManager {
   private refreshToken: string | undefined;
+  private durableRefreshToken: string | undefined;
   private loaded = false;
   private access: { token: string; expiresAt: number } | undefined;
   private inflight: Promise<string> | undefined;
@@ -103,7 +104,10 @@ export class TokenManager {
     if (this.cfg.file) {
       try {
         const fromFile = (await fs.readFile(this.cfg.file, 'utf8')).trim();
-        if (fromFile) this.refreshToken = fromFile;
+        if (fromFile) {
+          this.refreshToken = fromFile;
+          this.durableRefreshToken = fromFile;
+        }
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
           throw new ConfigError(`Could not read the file named by TDSYNNEX_REFRESH_TOKEN_FILE (${fsErrorCode(err)}).`);
@@ -111,12 +115,14 @@ export class TokenManager {
       }
     }
     this.refreshToken ??= this.cfg.initialToken;
+    this.durableRefreshToken ??= this.cfg.initialToken;
     this.loaded = true;
   }
 
   private async exchange(): Promise<string> {
     await this.loadInitial();
-    if (!this.refreshToken) {
+    const refreshToken = this.durableRefreshToken ?? this.refreshToken;
+    if (!refreshToken) {
       throw new TdSynnexAuthError(
         'No refresh token is available. Generate one in the StreamOne ION portal (Settings > Users > Edit > OAuth credentials > Request New Credentials) and set TDSYNNEX_REFRESH_TOKEN or TDSYNNEX_REFRESH_TOKEN_FILE.',
       );
@@ -132,7 +138,7 @@ export class TokenManager {
     const form = new FormData();
     form.append('grant_type', 'refresh_token');
     form.append('redirect_uri', 'http://localhost/');
-    form.append('refresh_token', this.refreshToken);
+    form.append('refresh_token', refreshToken);
 
     let res: Response;
     try {
@@ -146,7 +152,7 @@ export class TokenManager {
     const text = await res.text();
     if (!res.ok) {
       throw new TdSynnexAuthError(
-        `StreamOne ION rejected the token exchange (HTTP ${res.status}${describeBody(text, [this.refreshToken, this.access?.token])}). The refresh token is probably expired, already used, or revoked: generate a new one in the ION portal (Settings > Users > Edit > OAuth credentials > Request New Credentials) and reconnect.`,
+        `StreamOne ION rejected the token exchange (HTTP ${res.status}${describeBody(text, [refreshToken, this.access?.token])}). The refresh token is probably expired, already used, or revoked: generate a new one in the ION portal (Settings > Users > Edit > OAuth credentials > Request New Credentials) and reconnect.`,
       );
     }
     let body: TokenResponse;
@@ -162,15 +168,17 @@ export class TokenManager {
     this.access = { token: body.access_token, expiresAt: Date.now() + expiresIn * 1000 };
 
     if (typeof body.refresh_token === 'string' && body.refresh_token) {
-      this.refreshToken = body.refresh_token;
-      await this.persist(body.refresh_token);
+      const nextRefreshToken = body.refresh_token;
+      const persisted = await this.persist(body.refresh_token);
+      this.refreshToken = nextRefreshToken;
+      this.durableRefreshToken = persisted ? nextRefreshToken : undefined;
     }
     return body.access_token;
   }
 
-  private async persist(token: string): Promise<void> {
+  private async persist(token: string): Promise<boolean> {
     const file = this.cfg.file;
-    if (!file) return;
+    if (!file) return true;
     const tmp = join(dirname(file), `.${randomBytes(6).toString('hex')}.tmp`);
     try {
       await fs.writeFile(tmp, `${token}\n`, { mode: 0o600 });
@@ -180,7 +188,9 @@ export class TokenManager {
       logger.error(
         `(${fsErrorCode(err)}) Could not persist the rotated StreamOne ION refresh token to TDSYNNEX_REFRESH_TOKEN_FILE. It is held in memory only; a restart will need a new token from the ION portal.`,
       );
+      return false;
     }
+    return true;
   }
 }
 

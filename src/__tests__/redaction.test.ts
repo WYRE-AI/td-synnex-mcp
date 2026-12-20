@@ -3,7 +3,9 @@ import { redact, redactOutput, sanitizeForLog } from '../utils/redact.js';
 import { logger } from '../utils/logger.js';
 import { call, jsonResponse, mockFetch, useStaticCreds, STATIC_TOKEN } from './test-helpers.js';
 
-beforeEach(() => useStaticCreds());
+beforeEach(async () => {
+  await useStaticCreds();
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();

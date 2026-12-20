@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { CONFIRM_TOKEN_TTL_MS, canonicalJson, loadConfirmSecret, loadOrderLimits, makeConfirmToken } from '../order-safety.js';
 import { ConfigError } from '../config.js';
 import { ACCOUNT, call, jsonResponse, mockFetch, useStaticCreds } from './test-helpers.js';
@@ -22,8 +25,8 @@ const order = {
   ],
 };
 
-beforeEach(() => {
-  useStaticCreds();
+beforeEach(async () => {
+  await useStaticCreds();
   process.env.READ_ONLY_MODE = 'false';
 });
 afterEach(() => {
@@ -145,6 +148,20 @@ describe('create_order preview / confirm', () => {
     const r = await call('tdsynnex_create_order', { ...order, confirmToken: preview.json!.confirmToken });
     expect(r.isError).toBe(true);
     expect(calls).toHaveLength(0);
+  });
+
+  it('atomically claims a confirm token in the durable store', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'tdsynnex-confirm-'));
+    process.env.TDSYNNEX_CONFIRM_STORE_DIR = dir;
+    process.env.TDSYNNEX_CONFIRM_SECRET = 'a'.repeat(40);
+    const { calls } = mockFetch(() => jsonResponse({ status: 'NEW' }));
+    const preview = await call('tdsynnex_create_order', order);
+    const args = { ...order, confirmToken: preview.json!.confirmToken };
+    expect((await call('tdsynnex_create_order', args)).isError).toBe(false);
+    const again = await call('tdsynnex_create_order', args);
+    expect(again.isError).toBe(true);
+    expect(calls).toHaveLength(1);
+    await rm(dir, { recursive: true, force: true });
   });
 });
 

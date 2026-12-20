@@ -1,5 +1,7 @@
+import { promises as fs } from 'node:fs';
+import { join } from 'node:path';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { ConfigError } from './config.js';
+import { ConfigError, ENV_NAMES } from './config.js';
 
 /** Local caps on order size. These are this connector's own safety limits, not TD SYNNEX limits. */
 export interface OrderLimits {
@@ -61,6 +63,7 @@ export function checkLineQuantity(qty: number, label: string, limits: OrderLimit
 export const CONFIRM_TOKEN_TTL_MS = 30 * 60 * 1000;
 export const CONFIRM_SECRET_ENV = 'TDSYNNEX_CONFIRM_SECRET';
 export const CONFIRM_SECRET_MIN_BYTES = 32;
+export const CONFIRM_STORE_ENV = ENV_NAMES.confirmStoreDir;
 
 /** Per-process random key, used when TDSYNNEX_CONFIRM_SECRET is not set. Tokens then do not survive a restart or cross replicas. */
 const processConfirmKey = randomBytes(32);
@@ -117,23 +120,76 @@ export function makeConfirmToken(scope: ConfirmScope, payload: unknown): string 
   return `${issuedAt}.${confirmMac(issuedAt, scope, payload).toString('hex')}`;
 }
 
-// Tokens are single-use within this process: a replayed token must not place a second billable order.
-const consumed = new Map<string, number>(); // mac hex -> expiry (epoch ms)
-
-function pruneConsumed(now: number): void {
-  for (const [k, exp] of consumed) if (exp <= now) consumed.delete(k);
+export interface ConfirmTokenStore {
+  claim(token: string, expiresAt: number): Promise<void>;
+  clear(): Promise<void>;
 }
 
-export function clearConsumedTokens(): void {
-  consumed.clear();
+class InMemoryConfirmTokenStore implements ConfirmTokenStore {
+  private readonly consumed = new Map<string, number>();
+
+  async claim(token: string, expiresAt: number): Promise<void> {
+    if (this.consumed.has(token)) {
+      throw new OrderLimitError('This confirmToken was already used. If the earlier call failed or its outcome is unclear, check the current state with the read-only tools before previewing again.');
+    }
+    this.consumed.set(token, expiresAt);
+  }
+
+  async clear(): Promise<void> {
+    this.consumed.clear();
+  }
+}
+
+class FileConfirmTokenStore implements ConfirmTokenStore {
+  constructor(private readonly dir: string) {}
+
+  private async path(token: string): Promise<string> {
+    return join(this.dir, `confirm-${token}`);
+  }
+
+  async claim(token: string, expiresAt: number): Promise<void> {
+    const path = await this.path(token);
+    try {
+      const handle = await fs.open(path, 'wx', 0o600);
+      await handle.close();
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+        throw new OrderLimitError('This confirmToken was already used. If the earlier call failed or its outcome is unclear, check the current state with the read-only tools before previewing again.');
+      }
+      throw err;
+    }
+  }
+
+  async clear(): Promise<void> {
+    try {
+      const entries = await fs.readdir(this.dir);
+      await Promise.all(entries.map((entry) => fs.rm(join(this.dir, entry), { force: true })));
+    } catch {
+      // A missing store directory is equivalent to an empty store.
+    }
+  }
+}
+
+let confirmTokenStore: ConfirmTokenStore | undefined;
+
+function getConfirmTokenStore(env: NodeJS.ProcessEnv = process.env): ConfirmTokenStore {
+  const dir = env[CONFIRM_STORE_ENV]?.trim();
+  if (dir) return new FileConfirmTokenStore(dir);
+  confirmTokenStore ??= new InMemoryConfirmTokenStore();
+  return confirmTokenStore;
+}
+
+export async function clearConsumedTokens(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const store = getConfirmTokenStore(env);
+  await store.clear();
 }
 
 /**
  * Throws OrderLimitError unless `token` was issued for exactly this payload and scope within 30 minutes
- * and has not been used. On success the token is marked used (before the vendor call, so a failed or
- * ambiguous write needs a fresh preview rather than a blind replay).
+ * and has not been used. On success the token is atomically claimed in the configured durable store before
+ * the vendor call, so a replay or restart cannot place a second billable order.
  */
-export function consumeConfirmToken(scope: ConfirmScope, payload: unknown, token: string | undefined): void {
+export async function consumeConfirmToken(scope: ConfirmScope, payload: unknown, token: string | undefined): Promise<void> {
   const mismatch = () =>
     new OrderLimitError(
       "This request doesn't match a preview. Call the tool without confirmToken first, show the preview to the user, and only after their explicit approval call again with the confirmToken it returns.",
@@ -147,11 +203,6 @@ export function consumeConfirmToken(scope: ConfirmScope, payload: unknown, token
   if (now - Number(m[1]) > CONFIRM_TOKEN_TTL_MS) {
     throw new OrderLimitError("This preview has expired. Run the preview again and get the user's OK before confirming.");
   }
-  pruneConsumed(now);
-  if (consumed.has(m[2])) {
-    throw new OrderLimitError(
-      'This confirmToken was already used. If the earlier call failed or its outcome is unclear, check the current state with the read-only tools before previewing again.',
-    );
-  }
-  consumed.set(m[2], Number(m[1]) + CONFIRM_TOKEN_TTL_MS);
+  const expiresAt = Number(m[1]) + CONFIRM_TOKEN_TTL_MS;
+  await getConfirmTokenStore().claim(m[2], expiresAt);
 }

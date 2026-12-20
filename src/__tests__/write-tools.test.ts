@@ -3,8 +3,8 @@ import { ACCOUNT, call, jsonResponse, mockFetch, useStaticCreds } from './test-h
 
 const BASE = 'https://ion.tdsynnex.com/api/v3';
 
-beforeEach(() => {
-  useStaticCreds();
+beforeEach(async () => {
+  await useStaticCreds();
   process.env.READ_ONLY_MODE = 'false';
 });
 afterEach(() => {
@@ -48,7 +48,7 @@ describe('non-order write tools (single step)', () => {
     expect(bad.isError).toBe(true);
     expect(bad.text).toContain('customerTitle');
     expect(calls).toHaveLength(0);
-    const ok = await call('tdsynnex_update_customer', { customerId: '56789', ...noTitle });
+    const ok = await call('tdsynnex_update_customer', { customerId: '56789', version: 1, ...noTitle });
     expect(ok.isError).toBe(false);
   });
 
@@ -63,11 +63,11 @@ describe('non-order write tools (single step)', () => {
   it('update_customer PUTs to the customer path', async () => {
     const { calls } = mockFetch(() => jsonResponse({ name: 'x' }));
     const { customerTitle: _t, ...rest } = customer;
-    const r = await call('tdsynnex_update_customer', { customerId: '56789', ...rest });
+    const r = await call('tdsynnex_update_customer', { customerId: '56789', version: 1, ...rest });
     expect(r.isError).toBe(false);
     expect(calls[0].method).toBe('PUT');
     expect(calls[0].url.toString()).toBe(`${BASE}/accounts/${ACCOUNT}/customers/56789`);
-    expect(JSON.parse(calls[0].body as string)).toEqual(rest);
+    expect(JSON.parse(calls[0].body as string)).toEqual({ ...rest, version: 1 });
   });
 
   it('create_cart POSTs to /customers/{id}/carts (no accounts prefix, as documented)', async () => {

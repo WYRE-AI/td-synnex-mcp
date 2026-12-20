@@ -38,6 +38,7 @@ const ENV_KEYS = [
   'TDSYNNEX_REFRESH_TOKEN',
   'TDSYNNEX_REFRESH_TOKEN_FILE',
   'TDSYNNEX_CONFIRM_SECRET',
+  'TDSYNNEX_CONFIRM_STORE_DIR',
   'READ_ONLY_MODE',
   'LOG_LEVEL',
   'MCP_TRANSPORT',
@@ -176,17 +177,17 @@ afterAll(() => {
   }
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   process.env.MCP_HTTP_PORT = '0';
   process.env.MCP_HTTP_HOST = '127.0.0.1';
   process.env.LOG_LEVEL = 'info';
   delete process.env.CONDUIT_S2S_SECRET;
   delete process.env.MCP_ALLOW_INSECURE_DEV;
   delete process.env.AUTH_MODE;
-  for (const k of ['TDSYNNEX_ACCOUNT_ID', 'TDSYNNEX_ACCESS_TOKEN', 'TDSYNNEX_REFRESH_TOKEN', 'TDSYNNEX_REFRESH_TOKEN_FILE', 'TDSYNNEX_CONFIRM_SECRET', 'READ_ONLY_MODE']) delete process.env[k];
+  for (const k of ['TDSYNNEX_ACCOUNT_ID', 'TDSYNNEX_ACCESS_TOKEN', 'TDSYNNEX_REFRESH_TOKEN', 'TDSYNNEX_REFRESH_TOKEN_FILE', 'TDSYNNEX_CONFIRM_SECRET', 'TDSYNNEX_CONFIRM_STORE_DIR', 'READ_ONLY_MODE']) delete process.env[k];
   delete process.env.MCP_TRANSPORT;
   resetAuthState();
-  clearConsumedTokens();
+  await clearConsumedTokens();
 });
 
 afterEach(async () => {

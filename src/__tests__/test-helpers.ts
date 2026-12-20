@@ -12,6 +12,7 @@ export const ENV_KEYS = [
   'TDSYNNEX_REFRESH_TOKEN',
   'TDSYNNEX_REFRESH_TOKEN_FILE',
   'TDSYNNEX_CONFIRM_SECRET',
+  'TDSYNNEX_CONFIRM_STORE_DIR',
   'TDSYNNEX_MAX_ORDER_LINES',
   'TDSYNNEX_MAX_LINE_QUANTITY',
   'READ_ONLY_MODE',
@@ -46,14 +47,14 @@ export function mockFetch(responder: (call: RecordedCall, index: number) => Resp
 }
 
 /** Clean env + auth state, then configure static-token env credentials for tool tests. */
-export function resetEnv(): void {
+export async function resetEnv(): Promise<void> {
   for (const k of ENV_KEYS) delete process.env[k];
   resetAuthState();
-  clearConsumedTokens();
+  await clearConsumedTokens();
 }
 
-export function useStaticCreds(): void {
-  resetEnv();
+export async function useStaticCreds(): Promise<void> {
+  await resetEnv();
   process.env.TDSYNNEX_ACCOUNT_ID = ACCOUNT;
   process.env.TDSYNNEX_ACCESS_TOKEN = STATIC_TOKEN;
 }

@@ -24,16 +24,16 @@ const tokenBody = (access: string, refresh: string, expires = 7200) => ({
   token_type: 'Bearer',
 });
 
-beforeEach(() => {
-  resetEnv();
+beforeEach(async () => {
+  await resetEnv();
   process.env.TDSYNNEX_ACCOUNT_ID = ACCOUNT;
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  resetEnv();
+  await resetEnv();
 });
 
 describe('token exchange (refresh token env mode)', () => {
@@ -194,7 +194,7 @@ describe('token exchange (refresh token env mode)', () => {
 
 describe('static and gateway tokens', () => {
   it('uses TDSYNNEX_ACCESS_TOKEN directly (no exchange) and a 401 tells the user to reconnect', async () => {
-    useStaticCreds();
+    await useStaticCreds();
     const { calls } = mockFetch(() => jsonResponse({ error: 'UNAUTHENTICATED', message: 'bad token', code: 401 }, 401));
     const err = await rejection<Error>(getSession().request('GET', '/accounts/1234/customers'));
     expect(calls).toHaveLength(1);
@@ -205,7 +205,7 @@ describe('static and gateway tokens', () => {
   });
 
   it('request-scoped gateway credentials take precedence and never fall back to env', async () => {
-    useStaticCreds();
+    await useStaticCreds();
     const { calls } = mockFetch(() => jsonResponse({}));
     await runWithCredentials({ accountId: '777', accessToken: 'gateway-token-bbbb2222' }, async () => {
       const s = getSession();
@@ -216,8 +216,8 @@ describe('static and gateway tokens', () => {
     expect(calls[0].headers.Authorization).toBe('Bearer gateway-token-bbbb2222');
   });
 
-  it('throws ConfigError naming variables (not values) when nothing is configured', () => {
-    resetEnv();
+  it('throws ConfigError naming variables (not values) when nothing is configured', async () => {
+    await resetEnv();
     expect(() => getSession()).toThrow(ConfigError);
     process.env.TDSYNNEX_ACCOUNT_ID = ACCOUNT;
     expect(() => getSession()).toThrow(/TDSYNNEX_REFRESH_TOKEN/);
@@ -234,7 +234,9 @@ describe('static and gateway tokens', () => {
 });
 
 describe('error mapping and request building', () => {
-  beforeEach(() => useStaticCreds());
+  beforeEach(async () => {
+    await useStaticCreds();
+  });
 
   it('surfaces error, message, code and requestId from the documented error body', async () => {
     mockFetch(() =>

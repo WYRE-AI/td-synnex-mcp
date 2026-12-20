@@ -96,7 +96,7 @@ async function previewOrExecute(
       confirmTokenValidMinutes: CONFIRM_TOKEN_TTL_MS / 60_000,
     });
   }
-  consumeConfirmToken(scope, bound, confirmToken);
+  await consumeConfirmToken(scope, bound, confirmToken);
   return textResult(await s.request(call.method, call.path, { body: call.body }));
 }
 
@@ -179,18 +179,21 @@ const createCustomer = def(
 
 const updateCustomer = def(
   'tdsynnex_update_customer',
-  'Update an end customer (PUT customers/{customerId}). This replaces the customer\'s profile fields, so send ALL required fields with their intended values: call tdsynnex_get_customer first and change only what the user asked for. ' +
+  'Update an end customer (PUT customers/{customerId}). This replaces the customer\'s profile fields, so send ALL required fields with their intended values: call tdsynnex_get_customer first and change only what the user asked for. Include the customer version from that record for optimistic concurrency. ' +
     'Required: customerOrganization, customerAddress (street, city, state, zip, country), customerName, customerEmail, languageCode.',
   {
     customerId,
     ...customerProps,
     customerTitle: textSchema('Title of the primary contact, e.g. Ms.', 100),
+    version: { type: 'integer', minimum: 0, description: 'Current customer version for optimistic concurrency. Get it from tdsynnex_get_customer before updating.' },
   },
-  ['customerId', 'customerOrganization', 'customerAddress', 'customerName', 'customerEmail', 'languageCode'],
+  ['customerId', 'version', 'customerOrganization', 'customerAddress', 'customerName', 'customerEmail', 'languageCode'],
   async (a) => {
     const s = getSession();
     const c = reqNumericId(a, 'customerId');
+    const version = reqInt(a, 'version', 0, Number.MAX_SAFE_INTEGER);
     const body = customerBody(a, false, false);
+    body.version = version;
     return textResult(await s.request('PUT', `/accounts/${seg(s.accountId)}/customers/${seg(c)}`, { body }));
   },
 );

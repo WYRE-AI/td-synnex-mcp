@@ -9,6 +9,7 @@ export const ENV_NAMES = {
   refreshToken: 'TDSYNNEX_REFRESH_TOKEN',
   refreshTokenFile: 'TDSYNNEX_REFRESH_TOKEN_FILE',
   accessToken: 'TDSYNNEX_ACCESS_TOKEN',
+  confirmStoreDir: 'TDSYNNEX_CONFIRM_STORE_DIR',
 } as const;
 
 export const HEADER_NAMES = {
