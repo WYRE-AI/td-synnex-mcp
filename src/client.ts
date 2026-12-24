@@ -354,7 +354,14 @@ async function send<T>(
     res = await attempt(await getToken());
   }
 
-  const text = await res.text();
+  let text = '';
+  try {
+    text = await res.text();
+  } catch (err) {
+    // The status is already known. If the body stream fails or times out after an ION 401, still classify the
+    // rejection so the tool error carries the vendor_unauthorized refresh marker; other statuses rethrow.
+    if (res.status !== 401) throw err;
+  }
   if (!res.ok) {
     const parsed = parseErrorBody(text);
     const detail = describeBody(text, currentSecrets());

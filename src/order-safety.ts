@@ -2,6 +2,7 @@ import { promises as fs, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ConfigError, ENV_NAMES, isReadOnlyMode } from './config.js';
+import { logger } from './utils/logger.js';
 
 /** Local caps on order size. These are this connector's own safety limits, not TD SYNNEX limits. */
 export interface OrderLimits {
@@ -200,8 +201,12 @@ export function assertConfirmStoreWritable(env: NodeJS.ProcessEnv = process.env)
   }
   try {
     rmSync(probe, { force: true });
-  } catch {
-    // The probe file is harmless if it cannot be removed.
+  } catch (err) {
+    // Cleanup stays best-effort so startup continues; the leftover probe file is harmless.
+    // Report the filesystem error code only, never the raw error or the configured path.
+    logger.warn(
+      CONFIRM_STORE_ENV + ' startup probe file could not be removed (' + fsErrorCode(err) + '). Startup continues; the leftover probe file is harmless.',
+    );
   }
 }
 
@@ -238,4 +243,10 @@ export async function consumeConfirmToken(scope: ConfirmScope, payload: unknown,
   }
   const expiresAt = Number(m[1]) + CONFIRM_TOKEN_TTL_MS;
   await getConfirmTokenStore().claim(m[2], expiresAt);
+}
+
+/** Filesystem error code (e.g. EACCES) only; never the raw error or a path. */
+function fsErrorCode(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  return typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? code : 'unknown error';
 }

@@ -214,6 +214,17 @@ describe('vendor 401 signal for gateway credential recovery', () => {
     });
   });
 
+  it('still marks an ION 401 when the error body stream fails', async () => {
+    mockFetch(() => {
+      const res = jsonResponse({}, 401);
+      Object.defineProperty(res, 'text', { value: async () => { throw new TypeError('terminated'); } });
+      return res;
+    });
+    const r = await call('tdsynnex_list_customers', {});
+    expect(r.isError).toBe(true);
+    expect(r.result.structuredContent).toMatchObject({ error: 'vendor_unauthorized', vendorStatus: 401, confirmedWriteRetrySafe: false });
+  });
+
   it('does not mark other vendor errors', async () => {
     mockFetch(() => jsonResponse({ error: 'NOT_FOUND', message: 'nope', code: 404 }, 404));
     const r = await call('tdsynnex_list_customers', {});
