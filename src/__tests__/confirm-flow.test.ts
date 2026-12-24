@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CONFIRM_TOKEN_TTL_MS, canonicalJson, loadConfirmSecret, loadOrderLimits, makeConfirmToken } from '../order-safety.js';
+import { CONFIRM_TOKEN_TTL_MS, assertConfirmStoreWritable, canonicalJson, loadConfirmSecret, loadOrderLimits, makeConfirmToken } from '../order-safety.js';
 import { ConfigError } from '../config.js';
 import { ACCOUNT, call, jsonResponse, mockFetch, useStaticCreds } from './test-helpers.js';
 
@@ -280,5 +280,33 @@ describe('cancel_order and checkout_cart use the same preview / confirm flow', (
     expect((await call('tdsynnex_checkout_cart', two)).text).toContain('local limit is 1');
     expect((await call('tdsynnex_checkout_cart', { ...checkout, totalCalculatedValue: -1 })).isError).toBe(true);
     expect((await call('tdsynnex_checkout_cart', { ...checkout, cartId: '../x' })).isError).toBe(true);
+  });
+});
+
+describe('confirm-store writability at startup', () => {
+  it('accepts a writable or missing directory and leaves no probe file behind', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'tdsynnex-store-'));
+    const dir = join(base, 'custom-confirm-store');
+    expect(() => assertConfirmStoreWritable({ TDSYNNEX_CONFIRM_STORE_DIR: dir, READ_ONLY_MODE: 'false' })).not.toThrow();
+    expect(await readdir(dir)).toEqual([]);
+    await rm(base, { recursive: true, force: true });
+  });
+
+  it.skipIf(process.getuid?.() === 0)('refuses startup when the directory is not writable and writes are enabled', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'tdsynnex-store-ro-'));
+    await chmod(dir, 0o500);
+    try {
+      expect(() => assertConfirmStoreWritable({ TDSYNNEX_CONFIRM_STORE_DIR: dir, READ_ONLY_MODE: 'false' })).toThrow(ConfigError);
+      expect(() => assertConfirmStoreWritable({ TDSYNNEX_CONFIRM_STORE_DIR: dir, READ_ONLY_MODE: 'false' })).toThrow(/TDSYNNEX_CONFIRM_STORE_DIR/);
+      // Read-only deployments never claim tokens, so they are not blocked.
+      expect(() => assertConfirmStoreWritable({ TDSYNNEX_CONFIRM_STORE_DIR: dir })).not.toThrow();
+    } finally {
+      await chmod(dir, 0o700);
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does nothing when TDSYNNEX_CONFIRM_STORE_DIR is unset', () => {
+    expect(() => assertConfirmStoreWritable({ READ_ONLY_MODE: 'false' })).not.toThrow();
   });
 });

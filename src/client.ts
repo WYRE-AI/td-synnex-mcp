@@ -42,7 +42,19 @@ export type QueryValue = string | number | boolean | undefined;
 export const seg = (value: string | number): string => encodeURIComponent(String(value));
 
 /** The vendor rejected the token or token exchange; the user has to reconnect / re-authenticate. */
-export class TdSynnexAuthError extends Error {}
+export class TdSynnexAuthError extends Error {
+  /**
+   * True only when a correctly formed API request reached StreamOne ION and ION answered HTTP 401.
+   * Lets gateway callers tell a vendor credential rejection (carried in an MCP tool error) apart from the
+   * connector's own transport HTTP 401 for failed service authentication or missing credential headers.
+   */
+  constructor(
+    message: string,
+    readonly vendorUnauthorized = false,
+  ) {
+    super(message);
+  }
+}
 
 /** Non-2xx API response. Message is built from the documented error body (error/message/code/requestId) only. */
 export class TdSynnexApiError extends Error {
@@ -349,6 +361,7 @@ async function send<T>(
     if (res.status === 401) {
       throw new TdSynnexAuthError(
         `TD SYNNEX rejected the access token (HTTP 401${detail}). It is expired or revoked: reconnect this connection (gateway: refresh the stored credentials; local: generate a new refresh token in the ION portal).`,
+        true,
       );
     }
     const message = redact(`TD SYNNEX StreamOne ION API error: HTTP ${res.status}${detail || ''}`);

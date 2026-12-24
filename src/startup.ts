@@ -1,5 +1,5 @@
 import { isReadOnlyMode } from './config.js';
-import { CONFIRM_SECRET_ENV, loadConfirmSecret, loadOrderLimits } from './order-safety.js';
+import { CONFIRM_SECRET_ENV, assertConfirmStoreWritable, loadConfirmSecret, loadOrderLimits } from './order-safety.js';
 import { logger } from './utils/logger.js';
 
 /**
@@ -8,6 +8,7 @@ import { logger } from './utils/logger.js';
  */
 export function validateStartupConfig(env: NodeJS.ProcessEnv = process.env): void {
   loadOrderLimits(env);
+  assertConfirmStoreWritable(env);
   if (!loadConfirmSecret(env)) {
     logger.warn(
       `${CONFIRM_SECRET_ENV} is not set: using a random per-process key. Order confirm tokens will not survive a restart and will not work across replicas.`,

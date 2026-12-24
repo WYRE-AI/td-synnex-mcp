@@ -24,12 +24,28 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
       - confirm-store:${TDSYNNEX_CONFIRM_STORE_DIR:-/app/data/confirm-store}
+    depends_on:
+      confirm-store-init:
+        condition: service_completed_successfully
+
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 5s
+
+  # A fresh named volume mounted at a path the image does not contain (any custom
+  # TDSYNNEX_CONFIRM_STORE_DIR) is created root-owned, so UID 1001 (tdsynnex) could not
+  # claim confirm tokens there. This one-shot init gives the volume to UID 1001 before
+  # the server starts. It only touches the confirm-store volume.
+  confirm-store-init:
+    image: busybox:1.37
+    user: "0:0"
+    restart: "no"
+    volumes:
+      - confirm-store:/confirm-store
+    command: ["sh", "-c", "chown 1001:1001 /confirm-store && chmod u+rwx /confirm-store"]
 
 volumes:
   confirm-store:

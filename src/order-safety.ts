@@ -1,7 +1,7 @@
-import { promises as fs } from 'node:fs';
+import { promises as fs, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { ConfigError, ENV_NAMES } from './config.js';
+import { ConfigError, ENV_NAMES, isReadOnlyMode } from './config.js';
 
 /** Local caps on order size. These are this connector's own safety limits, not TD SYNNEX limits. */
 export interface OrderLimits {
@@ -175,6 +175,35 @@ class FileConfirmTokenStore implements ConfirmTokenStore {
 }
 
 let confirmTokenStore: ConfirmTokenStore | undefined;
+
+/**
+ * Startup check for the durable confirm store. When TDSYNNEX_CONFIRM_STORE_DIR is set, the directory is
+ * created if missing and probed with an exclusive-create write, so a directory this process cannot write
+ * (for example a fresh volume mount created as root) stops the server at startup with a ConfigError
+ * instead of failing every confirmed order later. Does nothing when the variable is unset or the server is read-only.
+ */
+export function assertConfirmStoreWritable(env: NodeJS.ProcessEnv = process.env): void {
+  const dir = env[CONFIRM_STORE_ENV]?.trim();
+  // Only confirmed writes use the store; read-only deployments do not need it to be writable.
+  if (!dir || isReadOnlyMode(env)) return;
+  const probe = join(dir, `.startup-probe-${process.pid}-${randomBytes(6).toString('hex')}`);
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(probe, '', { flag: 'wx', mode: 0o600 });
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? 'unknown error';
+    throw new ConfigError(
+      `${CONFIRM_STORE_ENV} points to a directory this process cannot write (${code}). ` +
+        'Confirmed orders would fail, so the server refuses to start. Make the directory writable by the user the server runs as ' +
+        '(UID 1001 in the container image), or unset the variable to use the in-memory store.',
+    );
+  }
+  try {
+    rmSync(probe, { force: true });
+  } catch {
+    // The probe file is harmless if it cannot be removed.
+  }
+}
 
 function getConfirmTokenStore(env: NodeJS.ProcessEnv = process.env): ConfirmTokenStore {
   const dir = env[CONFIRM_STORE_ENV]?.trim();

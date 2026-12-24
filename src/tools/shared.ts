@@ -253,5 +253,22 @@ export function toErrorResult(err: unknown, tool: string): CallToolResult {
   if (!expected) {
     logger.warn('Tool call failed', { tool, kind: err instanceof TdSynnexApiError ? 'api' : 'unexpected', message });
   }
-  return errorResult(message);
+  const result = errorResult(message);
+  if (err instanceof TdSynnexAuthError && err.vendorUnauthorized) {
+    result.structuredContent = { ...VENDOR_UNAUTHORIZED_RESULT };
+  }
+  return result;
 }
+
+/**
+ * Machine-readable marker on a tool error caused by StreamOne ION rejecting the access token (HTTP 401).
+ * confirmedWriteRetrySafe is false: a confirmed write already claimed its confirmToken before the vendor call,
+ * so after refreshing credentials the caller must not resubmit it; preview again and get a new approval.
+ */
+export const VENDOR_UNAUTHORIZED_RESULT = {
+  error: 'vendor_unauthorized',
+  vendor: 'tdsynnex-ion',
+  vendorStatus: 401,
+  credentialAction: 'refresh',
+  confirmedWriteRetrySafe: false,
+} as const;

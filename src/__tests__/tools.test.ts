@@ -199,3 +199,25 @@ describe('error handling in tools', () => {
     expect(r.text).toContain('TDSYNNEX_REFRESH_TOKEN');
   });
 });
+
+describe('vendor 401 signal for gateway credential recovery', () => {
+  it('marks a tool error caused by an ION 401 with a machine-readable structuredContent', async () => {
+    mockFetch(() => jsonResponse({ error: 'UNAUTHENTICATED', message: 'bad token', code: 401 }, 401));
+    const r = await call('tdsynnex_list_customers', {});
+    expect(r.isError).toBe(true);
+    expect(r.result.structuredContent).toEqual({
+      error: 'vendor_unauthorized',
+      vendor: 'tdsynnex-ion',
+      vendorStatus: 401,
+      credentialAction: 'refresh',
+      confirmedWriteRetrySafe: false,
+    });
+  });
+
+  it('does not mark other vendor errors', async () => {
+    mockFetch(() => jsonResponse({ error: 'NOT_FOUND', message: 'nope', code: 404 }, 404));
+    const r = await call('tdsynnex_list_customers', {});
+    expect(r.isError).toBe(true);
+    expect(r.result.structuredContent).toBeUndefined();
+  });
+});
