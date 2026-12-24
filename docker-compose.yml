@@ -20,10 +20,16 @@ services:
       - READ_ONLY_MODE=${READ_ONLY_MODE:-true}
       # Optional: a stable key (>= 32 bytes) so order confirm tokens survive restarts / work across replicas.
       - TDSYNNEX_CONFIRM_SECRET=${TDSYNNEX_CONFIRM_SECRET:-}
+      - TDSYNNEX_CONFIRM_STORE_DIR=${TDSYNNEX_CONFIRM_STORE_DIR:-/app/data/confirm-store}
       - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+      - confirm-store:/app/data/confirm-store
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 5s
+
+volumes:
+  confirm-store:

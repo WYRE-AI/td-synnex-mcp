@@ -164,8 +164,12 @@ class FileConfirmTokenStore implements ConfirmTokenStore {
     try {
       const entries = await fs.readdir(this.dir);
       await Promise.all(entries.map((entry) => fs.rm(join(this.dir, entry), { force: true })));
-    } catch {
-      // A missing store directory is equivalent to an empty store.
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === ENOENT) {
+        // A missing store directory is equivalent to an empty store.
+        return;
+      }
+      throw err;
     }
   }
 }

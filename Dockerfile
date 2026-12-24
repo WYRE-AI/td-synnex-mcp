@@ -27,7 +27,7 @@ COPY --from=builder /app/package.json ./
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
 
-RUN mkdir -p /app/logs && chown -R tdsynnex:tdsynnex /app
+RUN mkdir -p /app/logs /app/data/confirm-store && chown -R tdsynnex:tdsynnex /app
 
 # Remove bundled npm/npx from the runtime image - not needed at runtime; CMD
 # runs node directly, and this trims a class of Trivy findings against npm's
