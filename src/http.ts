@@ -166,7 +166,14 @@ export async function startHttpServer(): Promise<HttpServer> {
   const s2sSecret = resolveS2sSecret();
   const port = parseInt(process.env.MCP_HTTP_PORT || '8080', 10);
   const host = resolveListenHost(s2sSecret);
-  const isGatewayMode = process.env.AUTH_MODE === 'gateway';
+  // SECURITY: local env credentials are an explicit HTTP choice. Unset AUTH_MODE means gateway,
+  // so a signed request without vendor headers can never fall back to the process ION account.
+  const authMode = (process.env.AUTH_MODE || 'gateway').trim();
+  if (authMode !== 'env' && authMode !== 'gateway') {
+    logger.error('Refusing to start HTTP transport: AUTH_MODE must be "env" or "gateway" (got "' + authMode + '").');
+    process.exit(1);
+  }
+  const isGatewayMode = authMode === 'gateway';
 
   const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
